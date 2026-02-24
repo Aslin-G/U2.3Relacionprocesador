@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relación Procesador-Memoria: Sistema de Buses</title>
+    
+    <!-- Librerías cargadas desde CDN (Pueden descargarse para uso 100% offline sin red local) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        /* Tipografía académica */
+        * { font-family: 'Times New Roman', Times, serif !important; }
+
+        body { background-color: #ffffff; color: #1f2937; overflow-x: hidden; }
+        .shadow-soft { box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01); }
+
+        /* Estilos del Simulador de Motherboard */
+        .motherboard-grid {
+            background-color: #0f172a;
+            background-image: 
+                radial-gradient(#1e293b 1px, transparent 1px),
+                radial-gradient(#1e293b 1px, transparent 1px);
+            background-position: 0 0, 10px 10px;
+            background-size: 20px 20px;
+            border: 4px solid #334155;
+            position: relative;
+        }
+
+        /* Animaciones de los Buses (SVG) */
+        .bus-line {
+            stroke-width: 6;
+            fill: none;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            transition: stroke 0.3s, filter 0.3s;
+        }
+        
+        .bus-address-idle { stroke: #451a03; }
+        .bus-data-idle { stroke: #172554; }
+        .bus-control-idle { stroke: #4c0519; }
+
+        .bus-active {
+            stroke-dasharray: 12 12;
+        }
+
+        /* Flujo CPU -> RAM */
+        .flow-forward { animation: dash-forward 0.8s linear infinite; }
+        /* Flujo RAM -> CPU (Lectura de Datos) */
+        .flow-reverse { animation: dash-reverse 0.8s linear infinite; }
+
+        @keyframes dash-forward { to { stroke-dashoffset: -24; } }
+        @keyframes dash-reverse { to { stroke-dashoffset: 24; } }
+
+        /* Colores activos con brillo */
+        .glow-amber { stroke: #f59e0b; filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.8)); }
+        .glow-blue { stroke: #3b82f6; filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.8)); }
+        .glow-red { stroke: #ef4444; filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.8)); }
+
+        /* Componentes interactivos */
+        .interactive-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            user-select: none;
+        }
+        .interactive-btn:active { transform: scale(0.95); }
+
+        .mem-cell { transition: all 0.3s; }
+        .mem-cell.active { background-color: #fef3c7; border-color: #f59e0b; transform: scale(1.05); z-index: 10; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+
+        /* Estilos Drag and Drop (Cuestionario) */
+        .draggable-item {
+            cursor: grab; transition: transform 0.2s, box-shadow 0.2s; user-select: none; z-index: 10;
+        }
+        .draggable-item:active { cursor: grabbing; transform: scale(0.95); }
+        .draggable-item.dragging { opacity: 0.5; }
+        
+        .drop-zone {
+            border: 2px dashed #94a3b8; transition: all 0.3s; min-height: 60px;
+        }
+        .drop-zone.drag-over {
+            border-color: #3b82f6; background-color: #eff6ff; transform: scale(1.02);
+        }
+        .drop-zone.matched {
+            border: 2px solid #22c55e; background-color: #dcfce7;
+        }
+        .shake-error {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #ef4444 !important; background-color: #fee2e2 !important;
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        /* Estilos IA Chat */
+        .ai-chat-enter {
+            transform: translateY(100%); opacity: 0; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease-out;
+        }
+        .ai-chat-enter-active { transform: translateY(0); opacity: 1; }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f8fafc; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="h-screen flex flex-col bg-white overflow-hidden">
+
+    <!-- Pantalla de Inicio -->
+    <div id="welcome-screen" class="fixed inset-0 bg-gray-50/95 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-6 transition-opacity duration-500">
+        <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl border border-gray-200 p-8 text-center relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-amber-500 via-blue-500 to-red-500"></div>
+            
+            <h1 class="text-2xl font-bold text-slate-800 mb-2 uppercase tracking-wide mt-2">Práctica de Laboratorio</h1>
+            <h2 class="text-xl font-bold text-blue-800 mb-6">Relación Procesador-Memoria y Sistema de Buses</h2>
+            
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6 relative z-10">
+                <label for="student-name" class="block text-left text-sm font-bold text-slate-700 mb-2">Ingrese su nombre completo para iniciar:</label>
+                <input type="text" id="student-name" class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-slate-800 font-bold" placeholder="Ej. Javier Gómez Pérez">
+                <p id="name-error" class="text-red-500 text-xs text-left mt-2 hidden font-bold">⚠️ Requerido para la certificación.</p>
+            </div>
+
+            <button type="button" id="btn-enter" class="w-full py-3 bg-gradient-to-r from-blue-600 to-blue-800 hover:from-blue-500 hover:to-blue-700 text-white font-bold rounded-xl shadow-md transition-all hover:-translate-y-0.5 mb-6 text-lg relative z-10">
+                Conectar Placa Base
+            </button>
+
+            <div class="border-t border-gray-200 pt-5 mt-2">
+                <p class="text-xs text-gray-500 uppercase tracking-widest font-bold mb-1">Autoría y Diseño Pedagógico:</p>
+                <p class="text-md text-slate-800 font-bold">Aslin Gonzalo Botello Plata</p>
+                <p class="text-xs text-gray-500 mt-1">Universidad de La Guajira</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Encabezado -->
+    <header class="bg-white border-b border-gray-200 shadow-sm p-4 flex justify-between items-center z-20 relative min-h-[80px]">
+        <div class="flex flex-col">
+            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-800 to-indigo-700 uppercase tracking-wide drop-shadow-sm">
+                Arquitectura de Interconexión
+            </h1>
+            <p class="text-gray-500 text-sm italic font-semibold">Buses de Direcciones, Datos y Control</p>
+        </div>
+        <div class="flex items-center gap-6">
+            <div id="student-badge" class="hidden flex-col text-right">
+                <span class="text-xs text-gray-500 uppercase font-bold tracking-wider">Estudiante</span>
+                <span class="text-sm font-bold text-blue-700" id="display-name"></span>
+            </div>
+            <button type="button" id="btnNextAction" class="px-6 py-2.5 bg-gradient-to-r from-slate-700 to-slate-900 hover:from-slate-600 hover:to-slate-800 text-white font-bold shadow-md hover:-translate-y-0.5 transition-all duration-300 rounded-xl flex items-center gap-2">
+                <span id="btnNextActionText">Ir a la Evaluación Interactiva</span>
+                <svg id="btnNextActionIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Área Principal Única -->
+    <main class="flex-1 overflow-hidden relative bg-gray-50">
+        
+        <!-- VISTA DEL SIMULADOR -->
+        <div id="sim-view" class="absolute inset-0 flex flex-col lg:flex-row p-6 gap-8 overflow-y-auto transition-opacity duration-500">
+            
+            <!-- Columna Izquierda: Motherboard -->
+            <div class="flex-1 flex flex-col gap-4">
+                <div class="bg-white rounded-2xl shadow-soft border border-slate-200 p-6 flex flex-col flex-1 relative">
+                    <div class="absolute -top-3.5 left-6 bg-gradient-to-r from-slate-700 to-slate-600 text-white px-4 py-1 rounded-full font-bold text-xs uppercase tracking-wider shadow-sm flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                        Tráfico de Buses (En Vivo)
+                    </div>
+
+                    <p class="text-sm text-gray-600 mb-4 mt-2">
+                        El CPU se comunica con la Memoria a través de tres carreteras principales. Completa la <strong class="text-amber-600">Misión 1 (Lectura)</strong> y la <strong class="text-blue-600">Misión 2 (Escritura)</strong> para habilitar la evaluación.
+                    </p>
+
+                    <!-- Animación Interactiva -->
+                    <div class="motherboard-grid flex-1 rounded-xl p-6 relative overflow-hidden flex shadow-inner">
+                        
+                        <!-- Capa de Trazados SVG para los Buses -->
+                        <svg class="absolute inset-0 w-full h-full pointer-events-none" preserveAspectRatio="none" style="z-index: 1;">
+                            <!-- Bus Direcciones (Arriba) -->
+                            <path id="path-address" class="bus-line bus-address-idle" d="M 280 25 L 550 25" />
+                            <polygon id="arrow-address" points="540,15 560,25 540,35" fill="#451a03" class="transition-colors duration-300"/>
+                            
+                            <!-- Bus Datos (Medio - Bidireccional) -->
+                            <path id="path-data" class="bus-line bus-data-idle" d="M 280 120 L 550 120" />
+                            <polygon id="arrow-data-right" points="540,110 560,120 540,130" fill="#172554" class="transition-colors duration-300 opacity-100"/>
+                            <polygon id="arrow-data-left" points="290,110 270,120 290,130" fill="#172554" class="transition-colors duration-300 opacity-0"/>
+
+                            <!-- Bus Control (Abajo) -->
+                            <path id="path-control" class="bus-line bus-control-idle" d="M 280 215 L 550 215" />
+                            <polygon id="arrow-control" points="540,205 560,215 540,225" fill="#4c0519" class="transition-colors duration-300"/>
+                        </svg>
+
+                        <!-- Etiquetas de los Buses -->
+                        <div class="absolute left-1/2 top-[5px] -translate-x-1/2 bg-amber-100 text-amber-900 px-2 py-0.5 rounded text-[0.65rem] font-bold uppercase tracking-widest border border-amber-300 z-10 shadow-sm">Bus de Direcciones</div>
+                        <div class="absolute left-1/2 top-[100px] -translate-x-1/2 bg-blue-100 text-blue-900 px-2 py-0.5 rounded text-[0.65rem] font-bold uppercase tracking-widest border border-blue-300 z-10 shadow-sm">Bus de Datos</div>
+                        <div class="absolute left-1/2 top-[195px] -translate-x-1/2 bg-red-100 text-red-900 px-2 py-0.5 rounded text-[0.65rem] font-bold uppercase tracking-widest border border-red-300 z-10 shadow-sm">Bus de Control</div>
+
+                        <!-- Unidad: CPU -->
+                        <div class="w-64 bg-slate-100 border-4 border-slate-400 rounded-xl p-4 flex flex-col justify-between shadow-xl z-10 h-full relative">
+                            <div class="absolute -top-3 left-1/2 -translate-x-1/2 bg-slate-700 text-white px-3 py-1 rounded font-bold uppercase tracking-widest text-sm shadow">C P U</div>
+                            
+                            <!-- MAR (Memory Address Register) -->
+                            <div class="bg-white border-2 border-amber-300 rounded-lg p-2 mt-4 shadow-sm text-center">
+                                <div class="text-[0.6rem] font-bold text-amber-600 uppercase mb-1">MAR (Registro de Dirección)</div>
+                                <div class="flex items-center justify-center gap-2">
+                                    <button class="interactive-btn w-8 h-8 bg-amber-100 border border-amber-400 rounded font-bold text-lg hover:bg-amber-200" onclick="changeAddress(-1)">-</button>
+                                    <div class="font-mono text-xl font-bold bg-amber-50 px-4 py-1 rounded border border-amber-200 w-16" id="cpu-mar">00</div>
+                                    <button class="interactive-btn w-8 h-8 bg-amber-100 border border-amber-400 rounded font-bold text-lg hover:bg-amber-200" onclick="changeAddress(1)">+</button>
+                                </div>
+                            </div>
+
+                            <!-- MBR (Memory Buffer Register) -->
+                            <div class="bg-white border-2 border-blue-300 rounded-lg p-2 shadow-sm text-center">
+                                <div class="text-[0.6rem] font-bold text-blue-600 uppercase mb-1">MBR (Registro de Datos)</div>
+                                <div class="flex items-center justify-center gap-2">
+                                    <button class="interactive-btn w-8 h-8 bg-blue-100 border border-blue-400 rounded font-bold text-lg hover:bg-blue-200" onclick="changeData(-10)">-</button>
+                                    <div class="font-mono text-xl font-bold bg-blue-50 px-4 py-1 rounded border border-blue-200 w-20 text-blue-900" id="cpu-mbr">0000</div>
+                                    <button class="interactive-btn w-8 h-8 bg-blue-100 border border-blue-400 rounded font-bold text-lg hover:bg-blue-200" onclick="changeData(10)">+</button>
+                                </div>
+                            </div>
+
+                            <!-- Control Unit -->
+                            <div class="bg-white border-2 border-red-300 rounded-lg p-2 shadow-sm text-center">
+                                <div class="text-[0.6rem] font-bold text-red-600 uppercase mb-1">Unidad de Control</div>
+                                <div class="flex gap-2 justify-center">
+                                    <button class="interactive-btn flex-1 py-1 bg-emerald-100 text-emerald-800 border border-emerald-400 font-bold text-xs uppercase rounded hover:bg-emerald-200" onclick="triggerRead()">Leer (Read)</button>
+                                    <button class="interactive-btn flex-1 py-1 bg-red-100 text-red-800 border border-red-400 font-bold text-xs uppercase rounded hover:bg-red-200" onclick="triggerWrite()">Guardar (Write)</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Espacio de los Buses -->
+                        <div class="flex-1"></div>
+
+                        <!-- Unidad: Memoria RAM -->
+                        <div class="w-64 bg-emerald-50 border-4 border-emerald-600 rounded-xl p-3 flex flex-col shadow-xl z-10 h-full relative">
+                            <div class="absolute -top-3 left-1/2 -translate-x-1/2 bg-emerald-700 text-white px-3 py-1 rounded font-bold uppercase tracking-widest text-sm shadow">MEMORIA RAM</div>
+                            
+                            <div class="mt-4 flex flex-col gap-1 overflow-y-auto pr-1 h-[220px]" id="ram-container">
+                                <!-- Celdas de memoria generadas por JS -->
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <!-- Columna Derecha: Análisis -->
+            <div class="w-full lg:w-[350px] flex flex-col gap-6">
+                
+                <!-- Panel de Misiones -->
+                <div class="bg-white rounded-2xl shadow-soft border border-slate-200 p-5 flex flex-col">
+                    <h3 class="font-bold text-slate-800 uppercase tracking-wide border-b border-slate-100 pb-2 mb-3 text-sm">Estado de Misiones</h3>
+                    <div class="flex flex-col gap-2">
+                        <div id="mission-read" class="flex items-center gap-3 p-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 font-bold transition-all">
+                            <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center border border-amber-300">1</div>
+                            <span>Lectura exitosa de RAM</span>
+                        </div>
+                        <div id="mission-write" class="flex items-center gap-3 p-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 font-bold transition-all">
+                            <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center border border-amber-300">2</div>
+                            <span>Escritura exitosa en RAM</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel de Análisis Didáctico -->
+                <div class="bg-gradient-to-br from-slate-100 to-blue-50 rounded-2xl shadow-soft border border-blue-200 p-6 flex-1 flex flex-col relative overflow-hidden">
+                    <div class="absolute right-0 top-0 opacity-5">
+                        <svg class="w-40 h-40 text-blue-900 transform translate-x-10 -translate-y-10" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                    </div>
+                    
+                    <h2 class="text-md font-bold text-blue-900 uppercase mb-3 border-b border-blue-200 pb-2 relative z-10">
+                        Análisis del Sistema
+                    </h2>
+                    
+                    <div id="explanation-text" class="text-slate-800 text-sm leading-relaxed overflow-y-auto text-justify relative z-10 bg-white/90 p-4 rounded-xl shadow-inner border border-white h-full flex flex-col gap-3">
+                        <strong class="text-blue-700">Modo de Uso:</strong><br>
+                        1. Usa los botones <strong class="text-amber-600">(+ / -)</strong> del registro <strong>MAR</strong> para apuntar a una dirección de memoria.<br><br>
+                        2. Modifica el registro <strong>MBR</strong> si deseas guardar un dato nuevo.<br><br>
+                        3. Haz clic en <strong>LEER</strong> o <strong>GUARDAR</strong> para activar la Unidad de Control y ver los buses en acción.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA DE EVALUACIÓN (JUEGO DRAG & DROP OFFLINE) -->
+        <div id="quiz-view" class="absolute inset-0 flex-col p-6 gap-6 hidden transition-opacity duration-500 bg-slate-50/95 backdrop-blur-md z-30 overflow-y-auto">
+            
+            <div class="max-w-6xl w-full mx-auto bg-white rounded-2xl shadow-2xl border border-slate-300 p-8 my-auto">
+                
+                <div class="flex justify-between items-end mb-6 border-b border-gray-200 pb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800 uppercase tracking-wide">Evaluación Analítica</h2>
+                        <p class="text-gray-600 mt-1">Arrastra los 10 conceptos de la izquierda hacia su definición correcta en la derecha.</p>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm font-bold text-gray-500 uppercase tracking-widest">Aciertos</div>
+                        <div class="text-3xl font-bold text-emerald-600" id="match-score">0 / 10</div>
+                    </div>
+                </div>
+
+                <div class="flex flex-col md:flex-row gap-8">
+                    <!-- Fila de Elementos Arrastrables (Términos) -->
+                    <div class="w-full md:w-1/3 flex flex-col gap-2 overflow-y-auto pr-2" id="draggables-container" style="max-height: 55vh;">
+                        <!-- Generado por JS -->
+                    </div>
+
+                    <!-- Fila de Zonas de Destino (Definiciones) -->
+                    <div class="w-full md:w-2/3 flex flex-col gap-3 overflow-y-auto pr-2" id="dropzones-container" style="max-height: 55vh;">
+                        <!-- Generado por JS -->
+                    </div>
+                </div>
+
+                <!-- Pantalla Victoria -->
+                <div id="quiz-victory" class="hidden flex-col items-center justify-center mt-6 p-6 bg-emerald-50 rounded-xl border-2 border-emerald-200 shadow-inner">
+                    <h3 class="text-2xl font-bold text-emerald-800 mb-2">¡Asimilación Perfecta!</h3>
+                    <p class="text-emerald-700 mb-6">Has comprendido la arquitectura de interconexión de la computadora.</p>
+                    <button type="button" id="btnDownloadCert" class="px-8 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-lg font-bold shadow-lg shadow-emerald-500/30 hover:-translate-y-1 transition-all duration-300 rounded-xl flex items-center gap-3">
+                        Descargar Certificado PDF
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Tutor Local Interactivo (Chatbot Autónomo Offline) -->
+        <div class="fixed bottom-6 right-6 z-50 flex flex-col items-end">
+            <!-- Ventana de Chat -->
+            <div id="ai-chat-window" class="ai-chat-enter hidden flex-col w-80 h-96 bg-white border border-slate-300 shadow-2xl rounded-2xl mb-4 overflow-hidden font-sans">
+                <div class="bg-gradient-to-r from-slate-700 to-slate-900 text-white p-3 flex justify-between items-center shadow-md z-10">
+                    <div class="flex items-center gap-2 font-bold">
+                        <span class="text-xl">🤖</span> Asistente Local
+                    </div>
+                    <button id="btn-close-chat" class="text-slate-300 hover:text-white transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+                <div id="chat-messages" class="flex-1 p-4 overflow-y-auto bg-slate-50 flex flex-col gap-3 text-sm">
+                    <div class="bg-slate-200 text-slate-800 p-3 rounded-lg rounded-tl-none self-start shadow-sm border border-slate-300">
+                        ¡Hola! Soy el asistente integrado. Estoy analizando tu motherboard en tiempo real (Offline). Pregúntame sobre los buses, MAR, MBR o el cuello de botella.
+                    </div>
+                </div>
+                <div class="p-3 bg-white border-t border-gray-200 flex gap-2 items-center">
+                    <input type="text" id="chat-input" class="flex-1 bg-gray-50 border border-gray-300 rounded-full px-4 py-2 outline-none focus:border-slate-500 focus:ring-1 focus:ring-slate-500 transition-all text-sm" placeholder="Escribe tu duda...">
+                    <button id="btn-send-chat" class="w-9 h-9 bg-slate-700 hover:bg-slate-800 text-white rounded-full flex items-center justify-center shadow-md transition-colors disabled:opacity-50">
+                        <svg class="w-4 h-4 ml-[-2px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Botón Flotante -->
+            <button id="btn-open-chat" class="bg-slate-800 hover:bg-slate-900 text-white rounded-full p-4 shadow-xl hover:shadow-2xl transition-all hover:-translate-y-1 group flex items-center justify-center gap-2 border-2 border-slate-500 font-sans">
+                <span class="text-2xl group-hover:scale-110 transition-transform">🤖</span>
+                <span class="font-bold hidden md:block pr-2">Asistente</span>
+            </button>
+        </div>
+
+    </main>
+
+    <script>
+        // --- ESTADO Y DATOS DE LA SIMULACIÓN ---
+        const simState = {
+            studentName: '',
+            startTime: null,
+            mar: 0,
+            mbr: 1024,
+            memory: Array(10).fill(0).map(() => Math.floor(Math.random() * 9000) + 1000), // Llenar RAM aleatoriamente
+            missions: { read: false, write: false },
+            score: 0
+        };
+
+        // 10 Conceptos de Evaluación
+        const matchData = [
+            { id: 'datos', term: 'Bus de Datos', desc: 'Carretera bidireccional que transporta la información real entre el procesador y la memoria.' },
+            { id: 'direcciones', term: 'Bus de Direcciones', desc: 'Canal unidireccional (CPU a RAM) que indica la ubicación exacta de la celda de memoria a utilizar.' },
+            { id: 'control', term: 'Bus de Control', desc: 'Línea de señales de mando que sincroniza las operaciones y define si la acción es Lectura o Escritura.' },
+            { id: 'mar', term: 'Registro MAR', desc: 'Memory Address Register. Guarda temporalmente en el CPU la dirección de memoria que se va a buscar.' },
+            { id: 'mbr', term: 'Registro MBR', desc: 'Memory Buffer Register. Almacena el dato que acaba de llegar de la RAM o el que está a punto de enviarse.' },
+            { id: 'ram', term: 'Memoria RAM', desc: 'Almacenamiento principal volátil organizado en celdas numeradas y secuenciales.' },
+            { id: 'ancho', term: 'Ancho de Banda', desc: 'Cantidad de información (ej. 32 o 64 bits) que puede viajar por el bus simultáneamente en un solo viaje.' },
+            { id: 'ciclo', term: 'Ciclo de Bus', desc: 'El tiempo y proceso completo requerido para realizar una única transferencia de lectura o escritura.' },
+            { id: 'cuello', term: 'Cuello de Botella', desc: 'Límite de rendimiento que ocurre porque el procesador es mucho más rápido que la velocidad de los buses y la RAM.' },
+            { id: 'latencia', term: 'Latencia', desc: 'El retraso temporal medido desde que el CPU pide un dato hasta que la memoria RAM finalmente lo entrega.' }
+        ];
+
+        let matchedCount = 0;
+
+        // --- DOM Elements ---
+        const els = {
+            welcomeScreen: document.getElementById('welcome-screen'),
+            inputName: document.getElementById('student-name'),
+            nameError: document.getElementById('name-error'),
+            btnEnter: document.getElementById('btn-enter'),
+            displayName: document.getElementById('display-name'),
+            badge: document.getElementById('student-badge'),
+
+            simView: document.getElementById('sim-view'),
+            quizView: document.getElementById('quiz-view'),
+            btnNext: document.getElementById('btnNextAction'),
+
+            cpuMar: document.getElementById('cpu-mar'),
+            cpuMbr: document.getElementById('cpu-mbr'),
+            ramContainer: document.getElementById('ram-container'),
+
+            pathAddress: document.getElementById('path-address'),
+            pathData: document.getElementById('path-data'),
+            pathControl: document.getElementById('path-control'),
+            arrowAddress: document.getElementById('arrow-address'),
+            arrowDataRight: document.getElementById('arrow-data-right'),
+            arrowDataLeft: document.getElementById('arrow-data-left'),
+            arrowControl: document.getElementById('arrow-control'),
+
+            missionRead: document.getElementById('mission-read'),
+            missionWrite: document.getElementById('mission-write'),
+            explText: document.getElementById('explanation-text'),
+
+            dragContainer: document.getElementById('draggables-container'),
+            dropContainer: document.getElementById('dropzones-container'),
+            scoreDisplay: document.getElementById('match-score'),
+            quizVictory: document.getElementById('quiz-victory'),
+            btnDownload: document.getElementById('btnDownloadCert'),
+            
+            chatWindow: document.getElementById('ai-chat-window'),
+            openChatBtn: document.getElementById('btn-open-chat'),
+            closeChatBtn: document.getElementById('btn-close-chat'),
+            chatMessages: document.getElementById('chat-messages'),
+            chatInput: document.getElementById('chat-input'),
+            btnSendChat: document.getElementById('btn-send-chat')
+        };
+
+        // --- RENDER MEMORY ---
+        function renderRAM() {
+            els.ramContainer.innerHTML = '';
+            simState.memory.forEach((val, idx) => {
+                const cell = document.createElement('div');
+                cell.id = `ram-cell-${idx}`;
+                cell.className = 'mem-cell flex justify-between items-center p-2 bg-white border border-emerald-200 rounded text-sm';
+                
+                const hexAddr = "0x" + idx.toString(16).toUpperCase().padStart(2, '0');
+                
+                cell.innerHTML = `
+                    <span class="text-emerald-700 font-bold text-[0.7rem] uppercase">${hexAddr}</span>
+                    <span class="font-mono font-bold text-slate-800">${val}</span>
+                `;
+                els.ramContainer.appendChild(cell);
+            });
+        }
+
+        function highlightRAMCell(index) {
+            document.querySelectorAll('.mem-cell').forEach(c => c.classList.remove('active'));
+            const target = document.getElementById(`ram-cell-${index}`);
+            if(target) {
+                target.classList.add('active');
+                target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+
+        // --- LÓGICA DE REGISTROS ---
+        function formatHex(num) { return "0x" + num.toString(16).toUpperCase().padStart(2, '0'); }
+
+        window.changeAddress = function(amount) {
+            simState.mar += amount;
+            if(simState.mar < 0) simState.mar = 9;
+            if(simState.mar > 9) simState.mar = 0;
+            els.cpuMar.innerText = formatHex(simState.mar);
+            highlightRAMCell(simState.mar);
+            
+            // Animación sutil de cambio
+            els.cpuMar.classList.add('bg-amber-200');
+            setTimeout(() => els.cpuMar.classList.remove('bg-amber-200'), 200);
+        };
+
+        window.changeData = function(amount) {
+            simState.mbr += amount;
+            if(simState.mbr < 0) simState.mbr = 0;
+            els.cpuMbr.innerText = simState.mbr;
+            
+            els.cpuMbr.classList.add('bg-blue-200');
+            setTimeout(() => els.cpuMbr.classList.remove('bg-blue-200'), 200);
+        };
+
+        // --- LÓGICA DE BUSES ---
+        function resetBuses() {
+            els.pathAddress.className.baseVal = "bus-line bus-address-idle";
+            els.pathData.className.baseVal = "bus-line bus-data-idle";
+            els.pathControl.className.baseVal = "bus-line bus-control-idle";
+            
+            els.arrowAddress.setAttribute('fill', '#451a03');
+            els.arrowControl.setAttribute('fill', '#4c0519');
+            els.arrowDataRight.setAttribute('fill', '#172554');
+            els.arrowDataLeft.setAttribute('fill', '#172554');
+            
+            els.arrowDataLeft.classList.replace('opacity-100', 'opacity-0');
+            els.arrowDataRight.classList.replace('opacity-0', 'opacity-100');
+        }
+
+        window.triggerRead = function() {
+            resetBuses();
+            
+            // 1. Activar Dirección y Control
+            els.pathAddress.className.baseVal = "bus-line glow-amber bus-active flow-forward";
+            els.arrowAddress.setAttribute('fill', '#f59e0b');
+            
+            els.pathControl.className.baseVal = "bus-line glow-red bus-active flow-forward";
+            els.arrowControl.setAttribute('fill', '#ef4444');
+            
+            highlightRAMCell(simState.mar);
+
+            // 2. Simular Latencia y Activar Datos (RAM -> CPU)
+            setTimeout(() => {
+                els.pathData.className.baseVal = "bus-line glow-blue bus-active flow-reverse";
+                
+                els.arrowDataRight.classList.replace('opacity-100', 'opacity-0');
+                els.arrowDataLeft.classList.replace('opacity-0', 'opacity-100');
+                els.arrowDataLeft.setAttribute('fill', '#3b82f6');
+                
+                // Actualizar MBR con dato de la RAM
+                simState.mbr = simState.memory[simState.mar];
+                els.cpuMbr.innerText = simState.mbr;
+                els.cpuMbr.classList.add('bg-blue-300', 'scale-110');
+                setTimeout(() => els.cpuMbr.classList.remove('bg-blue-300', 'scale-110'), 300);
+
+                els.explText.innerHTML = `
+                    <strong class="text-emerald-700">Operación: LECTURA (READ)</strong><br><br>
+                    1. El CPU colocó la dirección <strong>${formatHex(simState.mar)}</strong> en el Bus de Direcciones.<br>
+                    2. El CPU envió la señal de "Leer" por el Bus de Control.<br>
+                    3. La Memoria buscó el dato y lo envió (<strong>${simState.mbr}</strong>) por el Bus de Datos hacia el registro MBR del CPU.
+                `;
+
+                // Validar Misión
+                if(!simState.missions.read) {
+                    simState.missions.read = true;
+                    els.missionRead.classList.replace('bg-amber-50', 'bg-emerald-100');
+                    els.missionRead.classList.replace('border-amber-200', 'border-emerald-300');
+                    els.missionRead.classList.replace('text-amber-800', 'text-emerald-800');
+                    els.missionRead.querySelector('div').innerText = '✓';
+                    checkMissions();
+                }
+
+                // Apagar tras unos segundos
+                setTimeout(resetBuses, 1500);
+
+            }, 800); // 800ms de latencia simulada
+        };
+
+        window.triggerWrite = function() {
+            resetBuses();
+            
+            // 1. Activar Dirección, Datos (CPU -> RAM) y Control
+            els.pathAddress.className.baseVal = "bus-line glow-amber bus-active flow-forward";
+            els.arrowAddress.setAttribute('fill', '#f59e0b');
+            
+            els.pathData.className.baseVal = "bus-line glow-blue bus-active flow-forward";
+            els.arrowDataRight.setAttribute('fill', '#3b82f6');
+
+            els.pathControl.className.baseVal = "bus-line glow-red bus-active flow-forward";
+            els.arrowControl.setAttribute('fill', '#ef4444');
+            
+            highlightRAMCell(simState.mar);
+
+            // 2. Simular tiempo de guardado en RAM
+            setTimeout(() => {
+                simState.memory[simState.mar] = simState.mbr;
+                renderRAM(); // Redibujar con nuevo dato
+                highlightRAMCell(simState.mar); // Mantener resaltado
+
+                els.explText.innerHTML = `
+                    <strong class="text-red-700">Operación: ESCRITURA (WRITE)</strong><br><br>
+                    1. El CPU indicó la dirección destino <strong>${formatHex(simState.mar)}</strong>.<br>
+                    2. El CPU colocó el dato <strong>${simState.mbr}</strong> en el Bus de Datos.<br>
+                    3. El CPU dio la orden "Escribir" por el Bus de Control. La RAM guardó el valor permanentemente.
+                `;
+
+                // Validar Misión
+                if(!simState.missions.write) {
+                    simState.missions.write = true;
+                    els.missionWrite.classList.replace('bg-amber-50', 'bg-emerald-100');
+                    els.missionWrite.classList.replace('border-amber-200', 'border-emerald-300');
+                    els.missionWrite.classList.replace('text-amber-800', 'text-emerald-800');
+                    els.missionWrite.querySelector('div').innerText = '✓';
+                    checkMissions();
+                }
+
+                // Apagar tras unos segundos
+                setTimeout(resetBuses, 1500);
+
+            }, 800);
+        };
+
+        function checkMissions() {
+            if(simState.missions.read && simState.missions.write) {
+                els.btnNext.classList.add('animate-bounce');
+                els.btnNext.classList.replace('from-slate-700', 'from-emerald-600');
+                els.btnNext.classList.replace('to-slate-900', 'to-teal-700');
+            }
+        }
+
+
+        // --- AUTENTICACIÓN ---
+        els.btnEnter.addEventListener('click', () => {
+            const name = els.inputName.value.trim();
+            if (name === "") { els.nameError.classList.remove('hidden'); } 
+            else {
+                simState.studentName = name; simState.startTime = new Date();
+                els.nameError.classList.add('hidden');
+                els.welcomeScreen.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(() => els.welcomeScreen.classList.add('hidden'), 500);
+                els.displayName.innerText = simState.studentName;
+                els.badge.classList.remove('hidden'); els.badge.classList.add('flex');
+                
+                // Initialize setup
+                renderRAM();
+                els.cpuMar.innerText = formatHex(simState.mar);
+                els.cpuMbr.innerText = simState.mbr;
+                highlightRAMCell(simState.mar);
+            }
+        });
+
+        // --- TRANSICIÓN A QUIZ ---
+        els.btnNext.addEventListener('click', () => {
+            if(!simState.missions.read || !simState.missions.write) {
+                alert("Completa primero las misiones de Lectura y Escritura para evaluar tus conocimientos.");
+                return;
+            }
+            els.simView.classList.add('hidden');
+            els.quizView.classList.remove('hidden'); els.quizView.classList.add('flex');
+            els.btnNext.classList.add('hidden'); 
+            initDragAndDrop();
+        });
+
+
+        // --- LÓGICA DRAG & DROP OFFLINE (HTML5 API) ---
+        function initDragAndDrop() {
+            // Verificar si ya se generaron los elementos para evitar duplicados
+            if(els.dragContainer.children.length > 0) return; 
+
+            const terms = [...matchData].sort(() => Math.random() - 0.5);
+            const defs = [...matchData].sort(() => Math.random() - 0.5);
+
+            terms.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'draggable-item bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-3 rounded-xl shadow-md border-2 border-slate-800 text-center text-sm transition-colors';
+                el.draggable = true;
+                el.id = `drag-${item.id}`;
+                el.dataset.id = item.id;
+                el.innerText = item.term;
+                
+                el.addEventListener('dragstart', dragStart);
+                el.addEventListener('dragend', dragEnd);
+                els.dragContainer.appendChild(el);
+            });
+
+            defs.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'drop-zone bg-slate-50 rounded-xl p-3 flex flex-col justify-center shadow-inner relative overflow-hidden text-sm';
+                el.dataset.match = item.id;
+                
+                const desc = document.createElement('p');
+                desc.className = 'text-gray-700 pointer-events-none font-medium';
+                desc.innerText = item.desc;
+                
+                el.appendChild(desc);
+                
+                el.addEventListener('dragover', dragOver);
+                el.addEventListener('dragleave', dragLeave);
+                el.addEventListener('drop', drop);
+                els.dropContainer.appendChild(el);
+            });
+        }
+
+        let draggedElement = null;
+
+        function dragStart(e) {
+            draggedElement = e.target;
+            e.target.classList.add('dragging');
+            e.dataTransfer.setData('text/plain', e.target.dataset.id);
+            e.dataTransfer.effectAllowed = 'move';
+        }
+
+        function dragEnd(e) {
+            e.target.classList.remove('dragging');
+        }
+
+        function dragOver(e) {
+            e.preventDefault(); 
+            e.dataTransfer.dropEffect = 'move';
+            if(!this.classList.contains('matched')){
+                this.classList.add('drag-over');
+            }
+        }
+
+        function dragLeave(e) {
+            this.classList.remove('drag-over');
+        }
+
+        function drop(e) {
+            e.preventDefault();
+            this.classList.remove('drag-over');
+            
+            if(this.classList.contains('matched')) return; 
+
+            const draggedId = e.dataTransfer.getData('text/plain');
+            const targetMatch = this.dataset.match;
+
+            if (draggedId === targetMatch) {
+                this.classList.add('matched');
+                this.appendChild(draggedElement);
+                draggedElement.draggable = false; 
+                draggedElement.classList.replace('bg-slate-700', 'bg-emerald-600');
+                draggedElement.classList.replace('hover:bg-slate-600', 'hover:bg-emerald-500');
+                draggedElement.classList.replace('border-slate-800', 'border-emerald-700');
+                draggedElement.classList.remove('shadow-md');
+                
+                matchedCount++;
+                simState.score = matchedCount;
+                els.scoreDisplay.innerText = `${matchedCount} / ${matchData.length}`;
+
+                if (matchedCount === matchData.length) {
+                    setTimeout(() => els.quizVictory.classList.remove('hidden'), 500);
+                    els.quizVictory.classList.add('flex');
+                }
+            } else {
+                this.classList.add('shake-error');
+                setTimeout(() => this.classList.remove('shake-error'), 400);
+            }
+        }
+
+
+        // --- TUTOR LOCAL (Motor Lógico Autónomo Offline) ---
+        els.openChatBtn.addEventListener('click', () => {
+            els.chatWindow.classList.remove('hidden');
+            els.chatWindow.classList.add('flex');
+            setTimeout(() => els.chatWindow.classList.add('ai-chat-enter-active'), 10);
+            els.openChatBtn.classList.add('hidden');
+        });
+
+        els.closeChatBtn.addEventListener('click', () => {
+            els.chatWindow.classList.remove('ai-chat-enter-active');
+            setTimeout(() => {
+                els.chatWindow.classList.add('hidden');
+                els.chatWindow.classList.remove('flex');
+                els.openChatBtn.classList.remove('hidden');
+            }, 300);
+        });
+
+        function addChatMessage(text, isUser) {
+            const div = document.createElement('div');
+            div.className = isUser 
+                ? "bg-slate-700 text-white p-3 rounded-lg rounded-tr-none self-end shadow-sm max-w-[85%]" 
+                : "bg-slate-200 text-slate-800 p-3 rounded-lg rounded-tl-none self-start shadow-sm border border-slate-300 max-w-[85%]";
+            div.innerText = text;
+            els.chatMessages.appendChild(div);
+            els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+        }
+
+        function getLocalTutorResponse(userInput) {
+            const query = userInput.toLowerCase();
+            
+            if (query.includes("datos") || query.includes("data")) {
+                return "El Bus de Datos es la única autopista bidireccional. Por ahí viaja la información (los números o letras) tanto de ida (cuando guardas) como de vuelta (cuando lees).";
+            } else if (query.includes("direcciones") || query.includes("address")) {
+                return "El Bus de Direcciones es como el GPS del CPU. Solo sirve para que el CPU le diga a la Memoria en qué 'casilla' o celda específica quiere trabajar. Por eso solo viaja en una dirección: CPU -> RAM.";
+            } else if (query.includes("mar")) {
+                return `El MAR (Memory Address Register) actualmente tiene el valor ${formatHex(simState.mar)}. Es el registro interno del CPU que se conecta directamente al Bus de Direcciones.`;
+            } else if (query.includes("mbr")) {
+                return `El MBR (Memory Buffer Register) actualmente tiene el valor ${simState.mbr}. Es el registro que sirve de 'puerta' hacia el Bus de Datos. Todo lo que entra o sale del CPU pasa por aquí.`;
+            } else if (query.includes("cuello") || query.includes("bottleneck")) {
+                return "El 'Cuello de Botella de von Neumann' ocurre porque el CPU procesa datos increíblemente rápido, pero tiene que quedarse esperando ('latencia') a que los cables de los buses y la memoria RAM, que son más lentos, le envíen la información.";
+            } else {
+                const missTxt = (!simState.missions.read || !simState.missions.write) ? "Veo que aún te faltan misiones por completar." : "¡Excelente, ya completaste las misiones prácticas!";
+                return `Interesante. Analizando tu placa base localmente: Estás apuntando a la dirección ${formatHex(simState.mar)} que contiene el valor ${simState.memory[simState.mar]}. ${missTxt} ¿Tienes dudas sobre cómo ejecutar una Lectura o Escritura?`;
+            }
+        }
+
+        function sendChatMessage() {
+            const text = els.chatInput.value.trim();
+            if(!text) return;
+
+            addChatMessage(text, true);
+            els.chatInput.value = '';
+            
+            setTimeout(() => {
+                const response = getLocalTutorResponse(text);
+                addChatMessage(response, false);
+            }, 600);
+        }
+
+        els.btnSendChat.addEventListener('click', sendChatMessage);
+        els.chatInput.addEventListener('keypress', (e) => { if(e.key === 'Enter') sendChatMessage(); });
+
+
+        // --- DESCARGA DE CERTIFICADO PDF (STRING RENDER ROBUSTO) ---
+        els.btnDownload.addEventListener('click', () => {
+            const originalText = els.btnDownload.innerHTML;
+            els.btnDownload.innerHTML = "Sintetizando PDF...";
+            
+            const endTime = new Date();
+            const timeDiff = Math.floor((endTime - simState.startTime) / 1000); 
+            const minutes = Math.floor(timeDiff / 60);
+            const seconds = timeDiff % 60;
+            
+            // Usamos un String HTML para que html2pdf cree su propio entorno de captura
+            // Esto evita el problema de z-index y pantallas en blanco.
+            const certHTML = `
+                <div style="width: 1056px; height: 816px; background-color: #ffffff; padding: 40px; box-sizing: border-box; font-family: 'Times New Roman', Times, serif; color: #1e293b; position: relative; overflow: hidden; text-align: center;">
+                    <div style="border: 8px solid #1e293b; border-radius: 12px; width: 100%; height: 100%; padding: 40px; box-sizing: border-box; text-align: center; position: relative; background-color: #ffffff;">
+                        <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.04; font-size: 250px; z-index: 1;">🖧</div>
+                        <div style="position: relative; z-index: 10;">
+                            <h1 style="color: #1e293b; font-size: 3.2em; text-transform: uppercase; margin-top: 10px; margin-bottom: 5px; letter-spacing: 2px;">Certificado de Laboratorio</h1>
+                            <h2 style="color: #475569; font-size: 1.6em; margin-bottom: 25px; font-weight: normal;">Relación Procesador-Memoria y Sistema de Buses</h2>
+                            <p style="font-size: 1.3em; color: #475569; margin-bottom: 5px;">Acreditación académica otorgada a:</p>
+                            <div style="font-size: 2.6em; font-weight: bold; color: #0f172a; margin: 15px 0; border-bottom: 2px solid #334155; display: inline-block; padding-bottom: 5px;">${simState.studentName}</div>
+                            <p style="font-size: 1.25em; max-width: 850px; margin: 15px auto 0; line-height: 1.5;">Por haber demostrado competencia excepcional en la arquitectura de interconexión (Motherboard), controlando satisfactoriamente los ciclos de lectura y escritura a través de los registros MAR/MBR y la sincronización de los buses de Direcciones, Datos y Control.</p>
+                            
+                            <div style="text-align: left; margin: 30px auto; max-width: 700px; font-size: 1.25em; line-height: 1.6; background-color: #f8fafc; padding: 25px 35px; border-radius: 8px; border-left: 6px solid #475569;">
+                                <strong style="color: #0f172a; font-size: 1.1em; display: block; margin-bottom: 10px;">Validación de Competencias:</strong>
+                                • <b>Tiempo de sesión en laboratorio:</b> ${minutes} min ${seconds} seg<br>
+                                • <b>Misiones de Tráfico Completadas:</b> [X] Lectura Memoria | [X] Escritura Memoria.<br>
+                                • <b style="color: #334155;">Evaluación de Conceptos:</b> ${simState.score}/${matchData.length} aciertos perfectos (100%).
+                            </div>
+                            
+                            <div style="margin-top: 35px; font-size: 1.1em; color: #64748b;">
+                                <div style="border-top: 2px solid #94a3b8; width: 350px; margin: 0 auto; padding-top: 15px;">
+                                    <div style="font-weight: bold; color: #1e293b; font-size: 1.2em;">Aslin Gonzalo Botello Plata</div>
+                                    <div style="font-size: 0.9em; margin-top: 5px;">Autoría y Diseño Pedagógico</div>
+                                    <div style="font-size: 0.9em; margin-top: 2px; font-weight: bold;">Universidad de La Guajira</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            const opt = {
+                margin: 0,
+                filename: `Certificado_Buses_${simState.studentName.replace(/\s+/g, '_')}.pdf`,
+                image: { type: 'jpeg', quality: 1 },
+                html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+                jsPDF: { unit: 'in', format: 'letter', orientation: 'landscape' }
+            };
+
+            // Inyectamos el string HTML de manera directa. Esto evita cualquier problema de
+            // visibilidad en el DOM, ya que html2pdf construye un iframe limpio internamente.
+            html2pdf().set(opt).from(certHTML).save().then(() => {
+                els.btnDownload.innerHTML = originalText;
+            }).catch(err => {
+                console.error(err);
+                els.btnDownload.innerHTML = "Error, intentar de nuevo";
+            });
+        });
+
+    </script>
+</body>
+</html>
